@@ -1,114 +1,49 @@
-# RLSolver 学习与简化版本
+# RLSolver Learning · MaxCut
 
-## 项目概述
+简体中文 · [繁體中文](README.zh-TW.md) · [English](README.en.md) · [日本語](README.ja.md) · [Русский](README.ru.md)
 
-本项目是基于 [RLSolver](https://github.com/Open-Finance-Lab/RLSolver) 的学习和简化版本，旨在深入理解 ECO 和 S2V 算法的核心逻辑，并提供一个最小化但功能完整的强化学习求解组合优化问题的框架。
+这个基于 [RLSolver](https://github.com/Open-Finance-Lab/RLSolver) 的学习项目用最大割比较两种决策方式。自旋 ±1 表示节点所在分组，翻转节点会改变跨组的边。两种算法共用一个 DQN。下表中 Δ 是本步分数变化，n 是节点数，奖励按默认设置归一化。
 
-## 项目目标
+| 算法 | 初始状态与动作 | 有效动作的奖励 |
+| --- | --- | --- |
+| [ECO](src/algorithms/eco.py) | 随机分组，可反复翻转同一节点 | `BLS` · max(Δ, 0) / n |
+| [S2V](src/algorithms/s2v.py) | 全部从 +1 开始，每个节点只能翻转一次 | `DENSE` · Δ / n |
 
-1. **简化理解**：深入理解 ECO 和 S2V 算法的核心逻辑，减少冗余代码
-2. **最小化实现**：创建一个仅包含核心功能的 MVP，确保代码能最简化地运行
-3. **减少依赖**：分析每个库的作用，减少项目所依赖的第三方库
-4. **可扩展性**：为未来集成新算法或问题预留空间
-
-## 核心算法分析
-
-### ECO (Efficient Combinatorial Optimization)
-- **模式**：稀疏奖励模式 (Pattern I)
-- **核心思想**：将组合优化问题构建为马尔可夫决策过程 (MDP)
-- **奖励机制**：使用 BLS (Baseline Learning with Sampling) 奖励信号
-- **环境特性**：可逆自旋系统，允许多次翻转同一个节点
-
-### S2V (Structure2Vector)
-- **模式**：密集奖励模式 (Pattern II)
-- **核心思想**：学习一个策略来最小化哈密顿目标函数
-- **奖励机制**：密集奖励，每次操作立即获得奖励
-- **环境特性**：不可逆自旋系统，每个节点只能翻转一次
-
-## 项目结构
-
-```
-├── src/                    # 核心源代码
-│   ├── algorithms/          # 算法实现
-│   │   ├── eco.py          # ECO算法简化版
-│   │   └── s2v.py         # S2V算法简化版
-│   ├── environments/        # 环境实现
-│   │   ├── maxcut.py       # 最大割问题环境
-│   │   └── base.py        # 基础环境类
-│   ├── agents/             # 智能体实现
-│   │   └── dqn.py         # 简化DQN智能体
-│   └── utils/             # 工具函数
-│       ├── graph.py        # 图处理工具
-│       └── train.py       # 训练工具
-├── examples/              # 示例脚本
-│   └── run_eco.py      # ECO算法示例
-├── tests/                 # 测试脚本
-├── requirements.txt        # 依赖列表（已合并开发依赖）
-├── README.md              # 项目说明文档
-├── QUICKSTART.md          # 快速开始指南
-├── config.py              # 配置文件
-├── .gitignore           # Git忽略规则
-└── .git/                 # Git版本控制
-```
-
-## 快速开始
-
-### 安装依赖
+## 在仓库根目录验证一次翻转
 
 ```bash
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 ```
 
-### 运行示例
+```python
+import networkx as nx
+from src.environments.maxcut import MaxCutEnvironment
+
+env = MaxCutEnvironment(nx.path_graph(2), {
+    "reversible_spins": False, "reward_signal": "DENSE"
+})
+assert env.reset().shape == (2, 3)
+_, reward, done, _ = env.step(0)
+assert (env.calculate_score(), reward, done) == (0.5, 0.25, False)
+_, reward, done, _ = env.step(0)
+assert (reward, done) == (-1, True)
+```
+
+两个节点之间只有一条权重为 1 的边。[SpinSystemEnvironment](src/environments/base.py) 只累加上三角中的正权边，再将自旋公式的结果除以 4，所以割开这条边得到 0.5 分，奖励为 0.25。再次选择同一节点会直接返回 −1 并结束回合。
+
+## 训练入口与已知限制
 
 ```bash
-# 运行ECO算法示例
 python examples/run_eco.py
+python examples/run_s2v.py
 ```
 
-## 核心组件
+两个 CPU 示例都从 10 张 20 节点的 BA 图中抽样训练 100 回合。[Trainer](src/utils/train.py) 将权重写入 `models/`，训练记录和曲线写入 `results/`。缩短实验请改 `train(..., num_episodes=100)` 中的回合数。
 
-### 1. 环境 (Environment)
-- **SpinSystemEnvironment**：基础自旋系统环境类
-  - 支持可逆和不可逆两种模式
-  - 提供稀疏和密集两种奖励信号
-  - 实现通用的环境接口
+**默认评估无法完整运行。** [DQNAgent](src/agents/dqn.py) 的输入和输出维度都取决于节点数。先将测试图的 50 改成 `config['num_train_nodes']`，以便加载权重。写入评估 JSON 前还需把 `solutions` 中的 NumPy 数组逐个用 `.tolist()` 转成列表。
 
-- **MaxCutEnvironment**：最大割问题的环境实现
-  - 基于自旋系统，专门针对最大割问题
-  - 支持BA和ER两种图类型
-  - 提供图的可视化功能
+用 `python -m pytest -q tests/test_basic.py` 查看异常。直接执行 [test_basic.py](tests/test_basic.py) 会捕获错误。默认配置的 `RewardSignal.BLS` 是枚举，直接创建环境时要传字符串 `"BLS"`。
 
-### 2. 智能体 (Agent)
-- **DQNAgent**：简化的深度Q网络智能体
-  - 支持经验回放和目标网络
-  - 实现ε-贪婪探索策略
-  - 提供训练和评估模式
+下方的快速指南和贡献指南介绍换图、调参和验证方法。
 
-### 3. 算法 (Algorithm)
-- **ECOAlgorithm**：ECO算法的简化实现
-  - 使用可逆自旋系统和稀疏奖励
-  - 集成训练和评估功能
-
-- **S2VAlgorithm**：S2V算法的简化实现
-  - 使用不可逆自旋系统和密集奖励
-  - 集成训练和评估功能
-
-### 4. 工具 (Utils)
-- **Graph Utils**：图处理工具
-  - 支持BA和ER两种随机图生成
-  - 提供图属性计算和可视化功能
-  - 支持图的加载和保存
-
-- **Training Utils**：训练工具
-  - 提供通用的训练和评估框架
-  - 支持模型保存和加载
-  - 提供训练曲线可视化
-
-## 学习路线
-
-1. **基础理解**：从 `examples/` 中的简单示例开始
-2. **算法分析**：阅读 `src/algorithms/` 中的简化算法实现
-3. **环境交互**：了解 `src/environments/` 中的环境设计
-4. **智能体训练**：学习 `src/agents/` 中的智能体训练过程
-5. **扩展开发**：基于现有框架开发新的算法或问题
+[run_eco.py](examples/run_eco.py) · [run_s2v.py](examples/run_s2v.py) · [config.py](config.py) · [QUICKSTART.md](QUICKSTART.md) · [CONTRIBUTING.md](CONTRIBUTING.md)

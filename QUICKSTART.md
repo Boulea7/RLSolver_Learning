@@ -1,180 +1,34 @@
-# RLSolver Learning 快速开始指南
+# 从单步翻转到一次训练
 
-本指南将帮助您快速上手 RLSolver 学习版本，在几分钟内运行您的第一个实验。
-
-## 安装
-
-```bash
-# 1. 克隆或下载项目
-git clone <repository-url> RLSolver_Learning
-cd RLSolver_Learning
-
-# 2. 安装依赖
-pip install -r requirements.txt
-```
-
-## 验证安装
-
-```bash
-# 运行基础测试验证安装
-python tests/test_basic.py
-```
-
-如果看到 "所有测试完成!" 消息，说明安装成功。
-
-## 第一个实验
-
-### 运行ECO算法
-
-```bash
-# 运行ECO算法示例
-python examples/run_eco.py
-```
-
-这将：
-1. 生成10个20节点的BA图用于训练
-2. 生成5个50节点的BA图用于测试
-3. 训练ECO算法100个回合
-4. 评估训练后的模型
-5. 保存结果到 `models/` 和 `results/` 目录
-
-### 运行S2V算法
-
-```bash
-# 运行S2V算法示例
-python examples/run_s2v.py
-```
-
-这将：
-1. 生成10个20节点的BA图用于训练
-2. 生成5个50节点的BA图用于测试
-3. 训练S2V算法100个回合
-4. 评估训练后的模型
-5. 保存结果到 `models/` 和 `results/` 目录
-
-## 理解结果
-
-### 训练曲线
-
-训练完成后，您可以在 `results/` 目录中找到：
-
-- `ECO_training_curves.png`：ECO算法的训练曲线
-- `S2V_training_curves.png`：S2V算法的训练曲线
-
-### 性能指标
-
-在 `results/` 目录中的JSON文件包含：
-
-- `mean_score`：平均分数
-- `best_score`：最佳分数
-- `std_score`：分数标准差
-- `training_time`：训练时间
-
-## 自定义实验
-
-### 修改配置
-
-编辑 `config.py` 文件来自定义参数：
+先按 [README](README.md) 安装依赖并验证两节点例子。下面在仓库根目录运行 Python，只走训练路径，便于单独检查输出。重复运行会使用相同的输出文件名。
 
 ```python
-# 修改训练步数
-DEFAULT_CONFIG['num_steps'] = 10000
+from config import DEFAULT_CONFIG
+from src.algorithms.eco import ECOAlgorithm, create_eco_config
+from src.utils.graph import generate_random_graph
 
-# 修改图大小
-DEFAULT_CONFIG['num_train_nodes'] = 50
-
-# 启用GPU（如果可用）
-DEFAULT_CONFIG['device'] = 'cuda' if torch.cuda.is_available() else 'cpu'
+config = create_eco_config(DEFAULT_CONFIG)
+config.update(device="cpu", max_steps_per_episode=10)
+graphs = [generate_random_graph(20, "BA", seed=i) for i in range(3)]
+result = ECOAlgorithm(config).train(graphs, num_episodes=3)
+print(result["episode_scores"], result["episode_best_scores"])
 ```
 
-### 使用不同图类型
+三回合最多产生 30 次交互，低于默认经验回放预热门槛。这个短实验用来检查流程，不能据此判断学习效果。对照两列输出，每一回合的最佳分数都应大于或等于结束分数。
 
-```python
-# 在示例脚本中修改图类型
-graphs = [
-    generate_random_graph(20, 'ER', seed=i)  # 改为ER图
-    for i in range(10)
-]
-```
+## 读懂输出
 
-### 调整算法参数
+| 默认路径 | 用途 |
+| --- | --- |
+| `models/ECO_final.pth` | 训练结束时的检查点，加载时要保持节点数和网络结构一致 |
+| `results/ECO_train_results.json` | `mean_final_score` 是最后至多十回合的最佳分数均值，`training_time` 以秒计 |
+| `results/ECO_training_curves.png` | 结束分数、最佳分数、步数和累计奖励 |
 
-```python
-# ECO特定配置
-eco_config = create_eco_config(DEFAULT_CONFIG)
-eco_config.update({
-    'gamma': 0.99,  # 更高的折扣因子
-    'learning_rate': 5e-4,  # 更低的学习率
-})
+换用 [S2VAlgorithm](src/algorithms/s2v.py) 时同时换成 `create_s2v_config`，文件名前缀变为 `S2V`。评估阶段从每张测试图的最佳分数计算 `mean_score`、`best_score` 和 `std_score`。默认示例有模型尺寸和 JSON 序列化问题，详见 [README](README.md)。
 
-# S2V特定配置
-s2v_config = create_s2v_config(DEFAULT_CONFIG)
-s2v_config.update({
-    'epsilon_decay_steps': 10000,  # 更慢的探索衰减
-})
-```
+## 设计对照实验
 
-## 常见问题
-
-### Q: 训练很慢怎么办？
-
-A: 尝试以下优化：
-1. 减少训练图的大小
-2. 减少训练回合数
-3. 使用GPU而不是CPU
-4. 减少网络复杂度
-
-### Q: 内存不足怎么办？
-
-A: 尝试以下优化：
-1. 减少经验回放缓冲区大小
-2. 减少批量大小
-3. 减少环境并行数
-4. 使用梯度累积
-
-### Q: 如何可视化结果？
-
-A: 训练完成后：
-1. 查看 `results/` 目录中的PNG文件
-2. 使用 `visualize_graph()` 函数可视化图和解
-3. 使用matplotlib或其他工具绘制自定义图表
-
-## 进阶使用
-
-### 添加自定义算法
-
-1. 在 `src/algorithms/` 中创建新算法文件
-2. 继承 `BaseAlgorithm` 类
-3. 实现必要的方法
-4. 在示例脚本中测试
-
-### 添加新问题
-
-1. 在 `src/environments/` 中创建新环境文件
-2. 继承 `BaseEnvironment` 类
-3. 实现问题特定的逻辑
-4. 修改现有算法以支持新问题
-
-### 性能基准测试
-
-```bash
-# 运行性能比较
-python examples/run_s2v.py  # 包含比较函数
-```
-
-## 下一步
-
-1. 阅读 `docs/tutorial.md` 了解详细概念
-2. 查看 `examples/` 中的更多示例
-3. 修改 `config.py` 自定义实验
-4. 在 `src/` 中添加自己的算法
-
-## 支持
-
-如果遇到问题：
-
-1. 查看 `docs/tutorial.md` 中的常见问题
-2. 检查 `tests/` 中的测试用例
-3. 查看代码注释了解实现细节
-
-祝您使用愉快！
+- 两个示例都使用训练种子 0–9 和测试种子 100–104，共 10 张训练图和 5 张测试图。图种子不会固定整个训练过程。比较奖励时保留同一批图，并记录各回合步数，S2V 重复选点可能导致提前结束。
+- 在 [图工具](src/utils/graph.py) 中，BA 图用 `m` 控制新节点的连边数，ER 图用 `p` 控制连边概率。可将上面的生成调用换为 `generate_random_graph(20, "ER", p=0.2, seed=i)`。同一模块提供图文件读写、属性统计和 `visualize_graph`。
+- [配置文件](config.py) 给出默认值，算法配置函数和示例中的 `config.update` 会覆盖部分参数。在创建算法实例前调整 `gamma`、`learning_rate` 或 `epsilon_decay_steps`。控制时长主要看回合数和 `max_steps_per_episode`。
+- [DQN](src/agents/dqn.py) 使用 ε 贪婪探索、经验回放和目标网络。内存紧张时可减小图规模或 `replay_buffer_size`，同时核对 `replay_start_size` 和 `minibatch_size`，确保缓冲区能满足采样要求。
