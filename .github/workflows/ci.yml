@@ -36,14 +36,18 @@ jobs:
 
           graph = nx.path_graph(2)
           env = MaxCutEnvironment(graph, {"reversible_spins": False, "reward_signal": "DENSE"})
-          assert env.reset().shape == (2, 3)
+          state = env.reset()
+          assert state.shape == (2, 3)
+          assert env.get_solution()["best_cut_value"] == 0
           _, reward, done, _ = env.step(0)
           assert (env.calculate_score(), reward, done) == (0.5, 0.25, False)
           _, reward, done, _ = env.step(0)
           assert (reward, done) == (-1, True)
 
           env.reset()
+          assert env.get_solution()["best_cut_value"] == 0
           env.step(0)
+          assert env.get_solution()["best_cut_value"] == 0.5
           _, reward, done, _ = env.step(1)
           assert (env.calculate_score(), reward, done) == (0, -0.25, True)
           assert env.get_solution()["best_cut_value"] == 0.5
@@ -51,9 +55,11 @@ jobs:
           env = MaxCutEnvironment(graph, {"reversible_spins": True, "reward_signal": "BLS"})
           env.reset()
           start = env.calculate_score()
+          assert start in (0, 0.5)
           _, first, done, _ = env.step(0)
           assert not done and env.calculate_score() == 0.5 - start
+          assert first == (0.25 if start == 0 else 0)
           _, second, done, _ = env.step(0)
           assert not done and env.calculate_score() == start
-          assert sorted([first, second]) == [0, 0.25]
+          assert second == (0.25 if start == 0.5 else 0)
           PY
